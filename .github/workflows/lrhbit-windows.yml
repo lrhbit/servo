@@ -30,29 +30,36 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: servo-gh-${{ hashFiles('Cargo.lock') }}
+          key: servo-gh-baked-${{ hashFiles('Cargo.lock') }}
 
-      - name: Build servoshell (no gstreamer media)
-        run: cargo build -p servoshell --release --locked --no-default-features --features default_base
+      - name: Build servoshell (resources baked into the exe)
+        run: cargo build -p servoshell --release --locked --no-default-features --features default_base,baked-in-resources
 
-      - name: Stage binary with its runtime DLLs
+      - name: Stage binary (exe + ANGLE dlls only, no resource folder)
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path out | Out-Null
           Copy-Item target\release\servoshell.exe out\
           $dlls = Get-ChildItem -Path . -Recurse -Include libEGL.dll,libGLESv2.dll -ErrorAction SilentlyContinue
-          $dlls | Select-Object -ExpandProperty FullName
           foreach ($d in $dlls) { Copy-Item $d.FullName out\ -Force }
-          if (Test-Path resources) { Copy-Item resources out\ -Recurse -Force }
           Get-ChildItem out | Select-Object Name,Length
 
-      - name: Smoke test (version, no GL)
+      - name: Smoke test 1 (version)
         shell: pwsh
         run: |
           $env:PATH = (Resolve-Path out).Path + ";" + $env:PATH
-          $env:RUST_BACKTRACE = "1"
-          & .\out\servoshell.exe --version 2>&1 | Out-String | Write-Output
+          & .\out\servoshell.exe --version
           Write-Output "exit=$LASTEXITCODE"
+
+      - name: Smoke test 2 (headless render, no resources folder)
+        shell: pwsh
+        timeout-minutes: 8
+        continue-on-error: true
+        run: |
+          $env:PATH = (Resolve-Path out).Path + ";" + $env:PATH
+          & .\out\servoshell.exe -z -o shot.png "data:text/html,<h1 style='font:48px sans-serif'>servo-lite ok</h1>" 2>&1 | Out-String | Write-Output
+          Write-Output "exit=$LASTEXITCODE"
+          if (Test-Path shot.png) { Copy-Item shot.png out\; Get-Item shot.png | Select-Object Length }
 
       - uses: actions/upload-artifact@v4
         with:
