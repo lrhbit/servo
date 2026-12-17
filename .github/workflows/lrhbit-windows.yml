@@ -35,13 +35,27 @@ jobs:
       - name: Build servoshell (no gstreamer media)
         run: cargo build -p servoshell --release --locked --no-default-features --features default_base
 
-      - name: Report binary
+      - name: Stage binary with its runtime DLLs
         shell: pwsh
         run: |
-          Get-ChildItem target\release\*.exe | Select-Object Name,Length
+          New-Item -ItemType Directory -Force -Path out | Out-Null
+          Copy-Item target\release\servoshell.exe out\
+          $dlls = Get-ChildItem -Path . -Recurse -Include libEGL.dll,libGLESv2.dll -ErrorAction SilentlyContinue
+          $dlls | Select-Object -ExpandProperty FullName
+          foreach ($d in $dlls) { Copy-Item $d.FullName out\ -Force }
+          if (Test-Path resources) { Copy-Item resources out\ -Recurse -Force }
+          Get-ChildItem out | Select-Object Name,Length
+
+      - name: Smoke test (version, no GL)
+        shell: pwsh
+        run: |
+          $env:PATH = (Resolve-Path out).Path + ";" + $env:PATH
+          $env:RUST_BACKTRACE = "1"
+          & .\out\servoshell.exe --version 2>&1 | Out-String | Write-Output
+          Write-Output "exit=$LASTEXITCODE"
 
       - uses: actions/upload-artifact@v4
         with:
           name: ServoShell-windows-lite
-          path: target/release/servoshell.exe
+          path: out/**
           if-no-files-found: error
